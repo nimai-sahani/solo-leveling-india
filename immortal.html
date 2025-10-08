@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Immortal Nimai - Life RPG</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Bebas+Neue&family=Orbitron:wght@400..900&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; /* Dark background */
+            color: #e2e8f0;
+            margin: 0;
+            padding: 0;
+        }
+        .rpg-card {
+            background-color: #161b22;
+            border: 2px solid #30363d;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.4);
+            transition: all 0.3s;
+        }
+        .rpg-card:hover {
+            border-color: #58a6ff;
+            box-shadow: 0 6px 10px rgba(88, 166, 255, 0.2);
+        }
+        .rpg-button {
+            background-color: #58a6ff;
+            color: #0d1117;
+            font-weight: bold;
+            text-shadow: 1px 1px 0 rgba(0,0,0,0.2);
+            transition: background-color 0.1s;
+        }
+        .rpg-button:hover {
+            background-color: #79c0ff;
+        }
+        .gate-button {
+            background-color: #ff4d4d;
+        }
+        .gate-button:hover {
+            background-color: #ff7272;
+        }
+        .level-bar-bg {
+            background-color: #238636;
+        }
+        .level-bar-progress {
+            background-color: #58a6ff;
+            transition: width 0.5s ease-in-out;
+        }
+        .rpg-font {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .rpg-title {
+            font-family: 'Bebas Neue', cursive;
+            letter-spacing: 2px;
+        }
+    </style>
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // --- GLOBAL CONSTANTS ---
+        const SAVE_COLLECTION = "nimai_rpg_state";
+        const SAVE_DOC_ID = "state";
+        const LEVEL_EXP = 200;
+        const OVERALL_LEVEL_BASE_XP = 1000;
+        const OVERALL_LEVEL_INCREMENT = 500;
+        const DAILY_GATE_XP = 100;
+
+        const CORE_CATEGORIES = ["Discipline", "Body", "Mind", "Knowledge", "Spiritual Power", "Wealth", "Influence"];
+        const PATHS = {
+            "Monk": {"bonus_cat": "Spiritual Power", "multiplier": 1.25, "color": "text-yellow-400", "desc": "Focus on spiritual growth and inner peace. Your discipline is your shield."},
+            "Engineer": {"bonus_cat": "Knowledge", "multiplier": 1.25, "color": "text-blue-400", "desc": "Master systems and logic. Your efficiency drives technical evolution."},
+            "Innovator": {"bonus_cat": "Influence", "multiplier": 1.25, "color": "text-green-400", "desc": "Design the future. Your ideas create value and shape the world."},
+        };
+        const ENEMIES = {
+            "p_m": {"name": "Porn / Masturbation", "penalty": 30},
+            "cigarette": {"name": "Cigarette / Nasha", "penalty": 30},
+            "junk_food": {"name": "Junk Food", "penalty": 10},
+            "oversleep": {"name": "Oversleep", "penalty": 5},
+            "binge_watch": {"name": "Binge Watching", "penalty": 10},
+            "procrastinate": {"name": "Procrastination", "penalty": 8},
+        };
+        const DEFAULT_MISSIONS = [
+            {"id": "m1", "title": "Wake up at 5:00 AM", "cat": "Discipline", "xp": 10, "freq": "daily"},
+            {"id": "m2", "title": "Meditate 10 minutes", "cat": "Spiritual Power", "xp": 10, "freq": "daily"},
+            {"id": "m3", "title": "Workout / Gym 45-60 min", "cat": "Body", "xp": 15, "freq": "daily"},
+            {"id": "m4", "title": "Clean diet (no junk) for the day", "cat": "Body", "xp": 12, "freq": "daily"},
+            {"id": "m5", "title": "Deep learning: 2+ hours focused study", "cat": "Knowledge", "xp": 25, "freq": "daily"},
+            {"id": "m6", "title": "Create content (voiceover/short script)", "cat": "Influence", "xp": 18, "freq": "daily"},
+            {"id": "m7", "title": "Journaling / Reflection (write 3 things)", "cat": "Mind", "xp": 8, "freq": "daily"},
+            {"id": "m8", "title": "7+ hours quality sleep", "cat": "Discipline", "xp": 12, "freq": "daily"},
+            {"id": "m9", "title": "Cold shower or contrast bath", "cat": "Spiritual Power", "xp": 6, "freq": "daily"},
+        ];
+
+        const MODE_DEFINITIONS = {
+            "monk_mode": {
+                "name": "Monk Mode (Auto-Unlocked)", 
+                "desc": "Grants a 10% bonus XP to Discipline and Spiritual Power missions. Requires 7-day streak and is disabled on severe relapse.", 
+                "icon": "🧘"
+            },
+            "focus_mode": {
+                "name": "Focus Mode", 
+                "desc": "Doubles XP gained from Knowledge missions (CS/Deep Learning). Toggle ON for deep study sessions.", 
+                "icon": "🧠"
+            },
+            "reward_mode": {
+                "name": "Reward Mode", 
+                "desc": "Halves the XP penalty from logging any enemy relapse. Use to minimize damage during stressful periods.", 
+                "icon": "🛡️"
+            },
+        };
+
+        // --- GLOBAL STATE ---
+        let db, auth;
+        let userId = 'loading';
+        let state = defaultState();
+        let isAuthReady = false;
+        let isPathSelectionOpen = false;
+
+        function todayStr() {
+            return new Date().toISOString().split('T')[0];
+        }
+
+        function getXpForNextOverallLevel(level) {
+            return OVERALL_LEVEL_BASE_XP + (level - 1) * OVERALL_LEVEL_INCREMENT;
+        }
+
+        function defaultState() {
+            const cats = CORE_CATEGORIES.reduce((acc, c) => ({...acc, [c]: {xp: 0, level: 1}}), {});
+            const missions = DEFAULT_MISSIONS.reduce((acc, m) => ({...acc, [m.id]: m}), {});
+            return {
+                player: {name: "Nimai"},
+                cats: cats,
+                missions: missions,
+                custom_missions: {},
+                daily_logs: {},
+                streak: 0,
+                last_active: null,
+                modes: {monk_mode: false, focus_mode: false, reward_mode: false},
+                total_xp: 0,
+                overall_level: 1,
+                current_path: null,
+            };
+        }
+
+        // --- FIREBASE AND STATE MANAGEMENT ---
+
+        async function initFirebase() {
+            try {
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+                const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // Authentication
+                await new Promise(resolve => {
+                    onAuthStateChanged(auth, async (user) => {
+                        if (user) {
+                            userId = user.uid;
+                        } else {
+                            if (initialAuthToken) {
+                                try {
+                                    await signInWithCustomToken(auth, initialAuthToken);
+                                    userId = auth.currentUser.uid;
+                                } catch (error) {
+                                    console.error("Custom token sign-in failed. Signing in anonymously.", error);
+                                    await signInAnonymously(auth);
+                                    userId = auth.currentUser.uid;
+                                }
+                            } else {
+                                console.log("No auth token provided. Signing in anonymously.");
+                                await signInAnonymously(auth);
+                                userId = auth.currentUser?.uid || crypto.randomUUID();
+                            }
+                        }
+                        isAuthReady = true;
+                        resolve();
+                    });
+                });
+
+                console.log(`Firebase initialized. User ID: ${userId}`);
+                startStateListener();
+            } catch (error) {
+                console.error("Error initializing Firebase:", error);
+                document.getElementById('app-status').textContent = 'Error: Failed to connect to game data.';
+                renderUI();
+            }
+        }
+        
+        function startStateListener() {
+            if (!isAuthReady || !db) return;
+            
+            const stateDocRef = doc(db, `artifacts/${__app_id}/users/${userId}/${SAVE_COLLECTION}/${SAVE_DOC_ID}`);
+
+            onSnapshot(stateDocRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    const loadedState = docSnap.data();
+                    // Merge loaded state with defaults to ensure all fields are present
+                    state = {...defaultState(), ...loadedState};
+                    console.log("State loaded/updated from Firestore.");
+                } else {
+                    console.log("No existing state found. Saving default state.");
+                    saveState(defaultState(), true);
+                }
+                dailyTransition(); // Run daily checks on every state load
+                renderUI();
+                
+                // Show path selection modal if no path is chosen
+                if (!state.current_path && !isPathSelectionOpen) {
+                    showPathSelectionModal();
+                }
+
+            }, (error) => {
+                console.error("Firestore listener error:", error);
+                document.getElementById('app-status').textContent = 'Error: Real-time data sync failed.';
+            });
+        }
+
+        async function saveState(newState = state, force = false) {
+            if (!isAuthReady || !db) {
+                console.warn("Firebase not ready for saving.");
+                return;
+            }
+            // Only save if the state has changed significantly, or if forced (like initial save)
+            if (JSON.stringify(state) !== JSON.stringify(newState) || force) {
+                try {
+                    const stateDocRef = doc(db, `artifacts/${__app_id}/users/${userId}/${SAVE_COLLECTION}/${SAVE_DOC_ID}`);
+                    await setDoc(stateDocRef, newState);
+                    state = newState; // Update global state
+                    // UI refresh is handled by the onSnapshot listener, and by explicit calls in mutation functions
+                } catch (error) {
+                    console.error("Error saving state to Firestore:", error);
+                }
+            }
+        }
+
+        // --- GAME LOGIC ---
+
+        function checkOverallLevelUp() {
+            let leveled = false;
+            let currentLevel = state.overall_level;
+            
+            while (state.total_xp >= getXpForNextOverallLevel(currentLevel)) {
+                state.overall_level += 1;
+                currentLevel += 1;
+                leveled = true;
+                showNotification(`Level Up! You are now Overall Level ${state.overall_level}!`);
+            }
+            return leveled;
+        }
+
+        function addXpToCategory(cat, amount) {
+            if (!state.cats[cat]) return false;
+            
+            // Apply XP change and ensure category XP does not drop below 0
+            state.cats[cat].xp = Math.max(0, state.cats[cat].xp + amount);
+            state.total_xp += amount;
+            
+            checkOverallLevelUp();
+            
+            let leveled = false;
+            while (state.cats[cat].xp >= LEVEL_EXP) {
+                state.cats[cat].xp -= LEVEL_EXP;
+                state.cats[cat].level += 1;
+                leveled = true;
+                showNotification(`${cat} LEVELED UP to ${state.cats[cat].level}!`, 'success');
+            }
+            return leveled;
+        }
+
+        function ensureTodayLog() {
+            const d = todayStr();
+            if (!state.daily_logs[d]) {
+                state.daily_logs[d] = {completed: [], enemies: [], xp_gain: 0, gate_cleared: false};
+            }
+            return state.daily_logs[d];
+        }
+
+        function markMissionDone(missionId) {
+            const dlog = ensureTodayLog();
+            const allMissions = {...state.missions, ...state.custom_missions};
+            const mission = allMissions[missionId];
+            
+            if (!mission) { showNotification("Unknown mission ID.", 'error'); return; }
+            if (dlog.completed.includes(missionId)) { showNotification("Already completed today.", 'info'); return; }
+            
+            let xp = mission.xp || 0;
+            let originalXp = xp;
+
+            // 1. Apply Path Bonus
+            const pathKey = state.current_path;
+            if (pathKey) {
+                const pathData = PATHS[pathKey];
+                if (mission.cat === pathData.bonus_cat) {
+                    const bonusXp = Math.floor(xp * (pathData.multiplier - 1));
+                    xp += bonusXp;
+                    showNotification(`Path Bonus: +${bonusXp} XP from ${pathKey} in ${mission.cat}!`, 'info');
+                }
+            }
+            
+            // 2. Apply Monk Mode Bonus (stacks with path)
+            if (state.modes.monk_mode && (mission.cat === "Discipline" || mission.cat === "Spiritual Power")) {
+                const bonusXp = Math.floor(xp * 0.10);
+                xp += bonusXp;
+                showNotification(`Monk Mode: +${bonusXp} XP for inner strength!`, 'epic');
+            }
+
+            // 3. Apply Focus Mode Bonus (stacks with path and monk)
+            if (state.modes.focus_mode && mission.cat === "Knowledge") {
+                xp = Math.floor(xp * 2);
+                showNotification(`Focus Mode: Knowledge XP doubled!`, 'info');
+            }
+            
+            dlog.completed.push(missionId);
+            dlog.xp_gain += xp;
+            addXpToCategory(mission.cat, xp);
+            
+            showNotification(`+${xp} XP in ${mission.cat} for completing: ${mission.title}`, 'success');
+            renderUI(); // IMMEDIATE FEEDBACK: Render UI changes instantly
+            saveState();
+        }
+
+        function logEnemyRelapse(enemyKey) {
+            if (!ENEMIES[enemyKey]) { showNotification("Unknown enemy key.", 'error'); return; }
+            
+            const dlog = ensureTodayLog();
+            const enemy = ENEMIES[enemyKey];
+            const penalty = enemy.penalty;
+            let finalPenalty = penalty;
+
+            // Apply Reward Mode reduction
+            if (state.modes.reward_mode) {
+                finalPenalty = Math.floor(penalty / 2);
+                showNotification(`Reward Mode active: Penalty reduced from ${penalty} to ${finalPenalty}.`, 'info');
+            }
+            
+            dlog.enemies.push(enemyKey);
+            dlog.xp_gain -= finalPenalty;
+            
+            // Apply penalty to Discipline and total XP
+            addXpToCategory("Discipline", -finalPenalty);
+            
+            state.streak = 0;
+            
+            if (enemyKey === "p_m" || enemyKey === "cigarette") {
+                state.modes.monk_mode = false;
+                showNotification(`MONK MODE TERMINATED! Severe Relapse. -${finalPenalty} XP.`, 'error');
+            } else {
+                showNotification(`Relapse: ${enemy.name}. -${finalPenalty} XP. Streak Reset.`, 'error');
+            }
+
+            renderUI(); // IMMEDIATE FEEDBACK: Render UI changes instantly
+            saveState();
+        }
+
+        function dailyTransition() {
+            const last = state.last_active;
+            const today = new Date();
+            let lastDate = null;
+            
+            if (last) {
+                try {
+                    lastDate = new Date(last);
+                } catch {}
+            }
+            
+            const yesterday = new Date(today);
+            yesterday.setDate(today.getDate() - 1);
+            
+            let lastDateStr = lastDate ? lastDate.toISOString().split('T')[0] : null;
+            let yesterdayStr = yesterday.toISOString().split('T')[0];
+
+            // Check if last activity was yesterday
+            if (lastDateStr === yesterdayStr) {
+                const yLog = state.daily_logs[yesterdayStr];
+                if (yLog && yLog.enemies.length === 0 && yLog.completed.length > 0) {
+                    state.streak += 1;
+                } else {
+                    state.streak = 0;
+                }
+            } else if (lastDateStr && lastDateStr !== todayStr()) {
+                // If the gap is more than one day, reset the streak
+                state.streak = 0;
+            }
+
+            // Update state
+            state.last_active = today.toISOString();
+            
+            // Check for mode unlock
+            if (state.streak >= 7 && !state.modes.monk_mode) {
+                state.modes.monk_mode = true;
+                showNotification("MONK MODE UNLOCKED! 7-day streak achieved!", 'success');
+            }
+            
+            // Force save to update last_active immediately
+            saveState(); 
+        }
+
+        function startDailyGate() {
+            const dlog = ensureTodayLog();
+            
+            // Core Daily Mission IDs (m1-m9)
+            const coreDailyIds = DEFAULT_MISSIONS.map(m => m.id);
+            const completedCoreIds = dlog.completed.filter(id => coreDailyIds.includes(id));
+            
+            if (completedCoreIds.length === coreDailyIds.length) {
+                if (!dlog.gate_cleared) {
+                    const xpReward = DAILY_GATE_XP + (state.overall_level * 5); // Scaling reward
+                    showNotification(`GATE CLEARED! Rewarding ${xpReward} XP to Wealth!`, 'epic');
+                    addXpToCategory("Wealth", xpReward);
+                    dlog.gate_cleared = true;
+                    
+                    // 30% chance for a minor surprise encounter
+                    if (Math.random() < 0.3) { 
+                        const enemyKey = randomEnemyKey();
+                        setTimeout(() => logEnemyRelapse(enemyKey), 1500); // Slight delay for dramatic effect
+                    }
+                    renderUI(); // IMMEDIATE FEEDBACK: Render UI changes instantly
+                    saveState();
+                } else {
+                    showNotification("Gate already cleared for today. Energy stored.", 'info');
+                }
+            } else {
+                const missingCount = coreDailyIds.length - completedCoreIds.length;
+                showNotification(`The Daily Gate is still OPEN! Missing ${missingCount} Core Mission(s).`, 'warning');
+            }
+        }
+        
+        function randomEnemyKey() {
+             const keys = Object.keys(ENEMIES);
+             return keys[Math.floor(Math.random() * keys.length)];
+        }
+
+        // --- UI RENDERING ---
+        
+        function renderUI() {
+            document.getElementById('app-status').textContent = `User ID: ${userId.substring(0, 8)}... | Last Sync: ${new Date().toLocaleTimeString()}`;
+            renderHUD();
+            renderMissions();
+            renderCategories();
+            renderDailyLog();
+            renderRelapses();
+        }
+
+        function renderHUD() {
+            const nextXp = getXpForNextOverallLevel(state.overall_level);
+            const xpProgress = state.overall_level === 1 ? state.total_xp : state.total_xp - getXpForNextOverallLevel(state.overall_level - 1);
+            const xpNeeded = state.overall_level === 1 ? nextXp : nextXp - getXpForNextOverallLevel(state.overall_level - 1);
+            const progressPercent = xpNeeded > 0 ? Math.min(100, (xpProgress / xpNeeded) * 100) : 100;
+
+            const pathKey = state.current_path;
+            const pathColor = pathKey ? PATHS[pathKey].color : 'text-gray-500';
+
+            const hud = `
+                <div class="rpg-font text-2xl md:text-4xl text-white">
+                    WARRIOR NIMAI
+                </div>
+                <div class="flex items-center space-x-4 mt-1">
+                    <span class="text-xl md:text-2xl font-bold ${pathColor}">
+                        [${pathKey || 'PATHLESS'}]
+                    </span>
+                    <span class="text-lg md:text-xl font-semibold text-yellow-500">
+                        Level: ${state.overall_level}
+                    </span>
+                    <span class="text-md font-medium text-gray-400">
+                        Streak: ${state.streak} days
+                    </span>
+                </div>
+                <!-- XP Bar -->
+                <div class="w-full h-3 level-bar-bg rounded-full mt-2">
+                    <div class="h-full level-bar-progress rounded-full" style="width: ${progressPercent}%"></div>
+                </div>
+                <div class="text-sm font-medium text-right text-gray-400 mt-1">
+                    XP: ${xpProgress} / ${xpNeeded}
+                </div>
+            `;
+            document.getElementById('hud').innerHTML = hud;
+
+            // Update Modes - RENDER STATUS, NOT BUTTONS (Interaction moved to manageModes button)
+            const modesHtml = Object.entries(state.modes).map(([key, value]) => {
+                const def = MODE_DEFINITIONS[key] || {};
+                const baseClass = value ? 'bg-indigo-700' : 'bg-gray-700';
+                return `<span class="px-3 py-1 text-xs rounded-full ${baseClass}">
+                    ${def.icon} ${def.name.replace(' (Auto-Unlocked)', '')} ${value ? 'ACTIVE' : 'INACTIVE'}
+                </span>`;
+            }).join('');
+            document.getElementById('modes-display').innerHTML = modesHtml;
+
+            // Update Gate Button
+            const dlog = ensureTodayLog();
+            const gateStatus = dlog.gate_cleared ? 'GATE CLEARED' : 'ATTACK GATE';
+            const gateClass = dlog.gate_cleared ? 'bg-green-600 hover:bg-green-700' : 'gate-button hover:bg-red-600';
+            document.getElementById('gate-button').className = `rpg-button ${gateClass} w-full py-3 rounded-xl rpg-font text-lg`;
+            document.getElementById('gate-button').textContent = gateStatus;
+            document.getElementById('gate-button').disabled = dlog.gate_cleared;
+        }
+
+        function renderCategories() {
+            const container = document.getElementById('category-stats');
+            const catHtml = CORE_CATEGORIES.map(cat => {
+                const data = state.cats[cat];
+                const progressPercent = data.xp > 0 ? Math.min(100, (data.xp / LEVEL_EXP) * 100) : 0;
+                const isBonus = state.current_path && PATHS[state.current_path].bonus_cat === cat;
+
+                return `
+                    <div class="mb-3 p-3 rpg-card rounded-lg border ${isBonus ? 'border-yellow-600' : 'border-gray-700'}">
+                        <div class="flex justify-between items-center text-sm font-medium">
+                            <span class="font-bold text-lg">${cat} ${isBonus ? '✨' : ''}</span>
+                            <span>Lvl: <span class="text-yellow-500">${data.level}</span></span>
+                        </div>
+                        <div class="w-full h-2 bg-gray-700 rounded-full mt-1">
+                            <div class="h-full bg-cyan-500 rounded-full" style="width: ${progressPercent}%"></div>
+                        </div>
+                        <div class="text-xs text-gray-400 mt-1 text-right">${data.xp} / ${LEVEL_EXP} XP</div>
+                    </div>
+                `;
+            }).join('');
+            container.innerHTML = catHtml;
+        }
+
+        function renderMissions() {
+            const container = document.getElementById('mission-list');
+            const dlog = ensureTodayLog();
+            const allMissions = {...state.missions, ...state.custom_missions};
+            
+            const missionsHtml = Object.values(allMissions).map(m => {
+                const isCompleted = dlog.completed.includes(m.id);
+                const completeClass = isCompleted ? 'bg-green-900 border-green-600 line-through text-gray-400' : 'hover:bg-gray-700 border-indigo-700';
+
+                return `
+                    <div class="flex justify-between items-center p-3 rpg-card rounded-lg mb-2 ${completeClass}">
+                        <div class="flex flex-col">
+                            <span class="font-semibold">${m.title}</span>
+                            <span class="text-xs text-gray-500">${m.cat} (${m.xp} XP)</span>
+                        </div>
+                        <button onclick="markMissionDone('${m.id}')" 
+                                ${isCompleted ? 'disabled' : ''} 
+                                class="rpg-button px-3 py-1 rounded-full text-sm ${isCompleted ? 'bg-green-600 cursor-not-allowed' : ''}">
+                            ${isCompleted ? 'DONE' : 'MARK'}
+                        </button>
+                    </div>
+                `;
+            }).join('');
+            
+            container.innerHTML = missionsHtml;
+            
+            // Render Enemy options for logging
+            const enemyContainer = document.getElementById('enemy-list');
+            const enemiesHtml = Object.entries(ENEMIES).map(([key, enemy]) => `
+                <button onclick="logEnemyRelapse('${key}')" class="rpg-button gate-button px-3 py-2 rounded-lg text-sm transition-colors">
+                    ${enemy.name} (-${enemy.penalty} XP)
+                </button>
+            `).join('');
+            enemyContainer.innerHTML = enemiesHtml;
+        }
+        
+        function renderDailyLog() {
+            const container = document.getElementById('daily-log');
+            const dlog = ensureTodayLog();
+            const allMissions = {...state.missions, ...state.custom_missions};
+            
+            const completed = dlog.completed.map(id => allMissions[id] ? `+ ${allMissions[id].title}` : '').join('<br>');
+            const enemies = dlog.enemies.map(key => ENEMIES[key] ? `- ${ENEMIES[key].name}` : '').join('<br>');
+
+            container.innerHTML = `
+                <div class="text-sm">
+                    <h3 class="font-bold text-lg text-green-400 border-b border-gray-700 pb-1 mb-2">Missions Cleared (${dlog.completed.length})</h3>
+                    <div class="text-xs text-gray-300">${completed || 'None'}</div>
+                    <h3 class="font-bold text-lg text-red-400 border-b border-gray-700 pb-1 mt-4 mb-2">Enemies Logged (${dlog.enemies.length})</h3>
+                    <div class="text-xs text-gray-300">${enemies || 'None'}</div>
+                    <div class="mt-4 pt-2 border-t border-gray-700 font-bold text-lg ${dlog.xp_gain >= 0 ? 'text-green-500' : 'text-red-500'}">
+                        Net XP Today: ${dlog.xp_gain}
+                    </div>
+                </div>
+            `;
+        }
+        
+        function renderRelapses() {
+            const container = document.getElementById('relapse-log');
+            const dlog = ensureTodayLog();
+            
+            const relapses = dlog.enemies.map(key => ENEMIES[key] ? ENEMIES[key].name : 'Unknown').join(', ');
+            
+            // Check if container exists before setting innerHTML
+            if (container) {
+                container.innerHTML = `
+                    <span class="text-red-400 font-semibold">${dlog.enemies.length} Relapse(s) Today:</span> ${relapses || 'None'}.
+                `;
+            } else {
+                console.error("Element with ID 'relapse-log' not found in DOM.");
+            }
+        }
+        
+        // --- MODE MANAGEMENT ---
+
+        function manageModes() {
+            const modal = document.getElementById('modes-toggle-modal');
+            const content = document.getElementById('modes-toggle-content');
+
+            const modesHtml = Object.entries(MODE_DEFINITIONS).map(([key, data]) => {
+                const isActive = state.modes[key];
+                // Monk mode is auto-managed by streak. Only allow manual deactivation.
+                const isDisabled = (key === 'monk_mode' && !isActive) || (key === 'monk_mode' && isActive && state.streak >= 7);
+                
+                let buttonText;
+                let buttonClass;
+                
+                if (key === 'monk_mode' && !isActive) {
+                    buttonText = 'Requires 7-Day Streak';
+                    buttonClass = 'bg-gray-500 cursor-not-allowed';
+                } else if (key === 'monk_mode' && isActive && state.streak >= 7) {
+                    buttonText = 'AUTO-ACTIVE (Streak)';
+                    buttonClass = 'bg-green-700 cursor-not-allowed';
+                } else {
+                    buttonText = isActive ? 'DEACTIVATE' : 'ACTIVATE';
+                    buttonClass = isActive ? 'bg-red-600 hover:bg-red-700' : 'bg-green-600 hover:bg-green-700';
+                }
+
+                return `
+                    <div class="p-4 rpg-card rounded-lg border-2 ${isActive ? 'border-green-500' : 'border-gray-700'}">
+                        <div class="flex justify-between items-center mb-2">
+                            <h3 class="text-xl font-bold text-cyan-400">${data.icon} ${data.name}</h3>
+                            <span class="text-sm font-semibold ${isActive ? 'text-green-400' : 'text-red-400'}">
+                                ${isActive ? 'ACTIVE' : 'INACTIVE'}
+                            </span>
+                        </div>
+                        <p class="text-sm text-gray-400 mb-3">${data.desc}</p>
+                        
+                        <button onclick="toggleModeInternal('${key}')"
+                                ${isDisabled ? 'disabled' : ''}
+                                class="rpg-button w-full py-2 rounded-lg text-sm ${buttonClass}">
+                            ${buttonText}
+                        </button>
+                    </div>
+                `;
+            }).join('');
+
+            content.innerHTML = `
+                <h2 class="rpg-font text-3xl text-center text-yellow-500 mb-6">WARRIOR MODES</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    ${modesHtml}
+                </div>
+                <button onclick="closeModal('modes-toggle-modal')" class="rpg-button bg-gray-600 hover:bg-gray-700 mt-6 w-full py-2 rounded-lg">
+                    CLOSE
+                </button>
+            `;
+
+            modal.classList.remove('hidden');
+        }
+
+        window.toggleModeInternal = function(key) {
+             // Monk mode is automatically enabled by streak, only allow manual toggling off if streak is broken.
+            if (key === 'monk_mode') {
+                if (state.modes[key] === true && state.streak < 7) {
+                    // Allows manual deactivation if the mode was auto-activated and streak then dropped (or was manually activated)
+                    state.modes[key] = false;
+                    showNotification(`Monk Mode manually DEACTIVATED.`, 'warning');
+                } else if (state.modes[key] === true && state.streak >= 7) {
+                    // Block deactivation if streak is currently active
+                    showNotification("Monk Mode is streak-locked. Break the streak to deactivate.", 'error');
+                    return;
+                } else {
+                    // Block manual activation if inactive
+                    showNotification("Monk Mode requires a 7-day streak to activate automatically. Manual activation blocked.", 'error');
+                    return;
+                }
+            } else {
+                // Toggling Focus/Reward mode
+                state.modes[key] = !state.modes[key];
+                showNotification(`Mode ${key} is now ${state.modes[key] ? 'ON' : 'OFF'}`, 'info');
+            }
+
+            renderUI();
+            saveState();
+            // Re-render modal content immediately
+            manageModes(); 
+        };
+        
+        window.closeModal = function(id) {
+            document.getElementById(id).classList.add('hidden');
+            if (id === 'path-modal') isPathSelectionOpen = false;
+        }
+        
+        // --- UTILITY ---
+        
+        window.markMissionDone = markMissionDone;
+        window.logEnemyRelapse = logEnemyRelapse;
+        window.startDailyGate = startDailyGate;
+        window.manageModes = manageModes;
+        window.closeModal = closeModal;
+        
+        // Deprecated simple toggle, replaced by manageModes modal
+        window.toggleMode = function(key) {
+            manageModes(); 
+        };
+
+        window.addCustomMission = function() {
+            const title = prompt("Enter Mission Title:");
+            if (!title) return;
+            
+            const cat = prompt(`Enter Category (${CORE_CATEGORIES.join(', ')}):`);
+            if (!cat || !CORE_CATEGORIES.includes(cat)) {
+                alert(`Invalid Category. Must be one of: ${CORE_CATEGORIES.join(', ')}. Mission canceled.`);
+                return;
+            }
+            
+            const xp = parseInt(prompt("Enter XP Reward (number):") || '10');
+            if (isNaN(xp) || xp <= 0) {
+                alert("Invalid XP value. Mission canceled.");
+                return;
+            }
+
+            const mid = 'c' + Date.now(); // Unique ID
+            state.custom_missions[mid] = {id: mid, title: title, cat: cat, xp: xp, freq: "custom"};
+            showNotification(`New Custom Mission created: ${title}`, 'info');
+            renderUI(); // IMMEDIATE FEEDBACK
+            saveState();
+        };
+        
+        function showNotification(message, type = 'info') {
+            const notification = document.getElementById('notification-area');
+            const bgColor = {
+                'info': 'bg-blue-600',
+                'success': 'bg-green-600',
+                'warning': 'bg-yellow-600',
+                'error': 'bg-red-600',
+                'epic': 'bg-purple-600'
+            }[type];
+
+            const item = document.createElement('div');
+            item.className = `p-3 mb-2 rounded shadow-lg text-sm font-semibold ${bgColor} transition-opacity duration-300`;
+            item.textContent = message;
+
+            notification.prepend(item);
+
+            // Auto-hide after 5 seconds
+            setTimeout(() => {
+                item.style.opacity = '0';
+                item.style.height = '0';
+                item.style.margin = '0';
+                setTimeout(() => item.remove(), 500); // Remove element after transition
+            }, 5000);
+        }
+        
+        // --- PATH SELECTION MODAL ---
+
+        function showPathSelectionModal() {
+            const modal = document.getElementById('path-modal');
+            const content = document.getElementById('path-modal-content');
+            
+            const pathsHtml = Object.entries(PATHS).map(([key, data]) => `
+                <button onclick="selectPath('${key}')" class="rpg-card p-4 rounded-lg text-left transition-transform transform hover:scale-[1.02] border-2 border-gray-700">
+                    <h3 class="text-xl font-bold ${data.color}">Path of the ${key}</h3>
+                    <p class="text-sm text-gray-400 mt-1">${data.desc}</p>
+                    <p class="text-sm font-semibold mt-2">Permanent Bonus: 25% XP in <span class="text-yellow-500">${data.bonus_cat}</span></p>
+                </button>
+            `).join('');
+            
+            content.innerHTML = `
+                <h2 class="rpg-font text-3xl text-center text-red-500 mb-6">CHOOSE YOUR IMMORTAL PATH</h2>
+                <p class="text-center text-gray-300 mb-6">This choice is permanent. Choose the path that aligns with your greatest innovation goals.</p>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    ${pathsHtml}
+                </div>
+            `;
+            
+            modal.classList.remove('hidden');
+            isPathSelectionOpen = true;
+        }
+
+        window.selectPath = function(pathKey) {
+            state.current_path = pathKey;
+            showNotification(`PATH SET: Warrior of the ${pathKey}!`, 'epic');
+            document.getElementById('path-modal').classList.add('hidden');
+            isPathSelectionOpen = false;
+            renderUI(); // IMMEDIATE FEEDBACK
+            saveState();
+        }
+
+        // --- INITIALIZATION ---
+        window.onload = initFirebase;
+    </script>
+</head>
+<body class="min-h-screen">
+
+    <!-- Path Selection Modal -->
+    <div id="path-modal" class="fixed inset-0 bg-black bg-opacity-90 z-50 flex items-center justify-center hidden">
+        <div class="w-11/12 max-w-4xl rpg-card p-8 rounded-xl border-4 border-red-500">
+            <div id="path-modal-content">
+                <!-- Content injected by JS -->
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modes Toggle Modal -->
+    <div id="modes-toggle-modal" class="fixed inset-0 bg-black bg-opacity-90 z-50 flex items-center justify-center hidden">
+        <div class="w-11/12 max-w-4xl rpg-card p-8 rounded-xl border-4 border-yellow-500">
+            <div id="modes-toggle-content">
+                <!-- Content injected by JS -->
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Notification Area -->
+    <div id="notification-area" class="fixed top-4 right-4 z-40 w-full max-w-xs">
+        <!-- Notifications appear here -->
+    </div>
+
+    <div class="container mx-auto p-4 md:p-8">
+        
+        <!-- HEADER / HUD -->
+        <header id="hud" class="rpg-card p-4 md:p-6 rounded-xl border-4 border-red-500 mb-8 flex justify-between items-start flex-wrap">
+            <!-- Content injected by renderHUD -->
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- COLUMN 1: CATEGORY STATS -->
+            <aside class="lg:col-span-1">
+                <div class="rpg-card p-4 rounded-xl mb-6">
+                    <h2 class="rpg-title text-2xl mb-4 text-center text-cyan-400">CATEGORY STATS</h2>
+                    <div id="category-stats">
+                        <!-- Category bars injected here -->
+                    </div>
+                </div>
+
+                <!-- MODES AND USER INFO -->
+                <div class="rpg-card p-4 rounded-xl mb-6">
+                    <h3 class="rpg-title text-xl mb-3 text-center text-yellow-500">SYSTEM STATUS</h3>
+                    
+                    <!-- DISPLAY MODE STATUS -->
+                    <div id="modes-display" class="flex flex-wrap gap-2 justify-center mb-4">
+                        <!-- Modes status injected here (now purely descriptive) -->
+                    </div>
+
+                    <!-- NEW MODE MANAGEMENT BUTTON -->
+                    <button onclick="manageModes()" class="rpg-button w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-sm font-semibold">
+                        MANAGE WARRIOR MODES
+                    </button>
+                    
+                    <div class="text-xs text-gray-500 mt-2 text-center">
+                        <span id="app-status">Loading Firebase...</span>
+                    </div>
+                </div>
+
+                <!-- DAILY LOG SUMMARY -->
+                <div class="rpg-card p-4 rounded-xl">
+                    <h3 class="rpg-title text-xl mb-3 text-center text-green-400">TODAY'S REPORT</h3>
+                    <div id="daily-log">
+                        <!-- Daily summary injected here -->
+                    </div>
+                </div>
+            </aside>
+
+            <!-- COLUMN 2: MISSIONS & GATE -->
+            <main class="lg:col-span-2">
+                <div class="rpg-card p-6 rounded-xl mb-6">
+                    <h2 class="rpg-title text-3xl mb-4 text-red-500 text-center">THE DAILY GATE CHALLENGE</h2>
+                    <p class="text-gray-400 text-center mb-4">Clear all 9 core missions to secure the Gate and earn massive **Wealth XP**!</p>
+                    <button id="gate-button" onclick="startDailyGate()" class="rpg-button gate-button w-full py-3 rounded-xl rpg-font text-lg">
+                        ATTACK GATE
+                    </button>
+                </div>
+
+                <div class="rpg-card p-6 rounded-xl">
+                    <div class="flex justify-between items-center border-b border-gray-700 pb-2 mb-4">
+                        <h2 class="rpg-title text-3xl text-indigo-400">ACTIVE MISSIONS</h2>
+                        <button onclick="addCustomMission()" class="rpg-button bg-cyan-600 hover:bg-cyan-700 text-sm px-3 py-2 rounded-lg">
+                            + ADD CUSTOM MISSION
+                        </button>
+                    </div>
+                    <div id="mission-list">
+                        <!-- Mission list injected here -->
+                    </div>
+                </div>
+            </main>
+        </div>
+
+        <!-- ENEMY LOGGING FOOTER -->
+        <footer class="rpg-card p-4 rounded-xl mt-6 flex flex-col md:flex-row justify-between items-center border-4 border-red-800">
+            <h3 class="rpg-title text-2xl text-red-400 mb-2 md:mb-0">LOG ENEMY ENCOUNTER:</h3>
+            
+            <!-- ADDED MISSING ID: This element is targeted by renderRelapses() -->
+            <div id="relapse-log" class="text-sm text-gray-400 text-center w-full md:w-auto mb-2 md:mb-0">
+                <!-- Relapse status injected here -->
+            </div>
+            
+            <div id="enemy-list" class="flex flex-wrap gap-3 justify-center">
+                <!-- Enemy buttons injected here -->
+            </div>
+        </footer>
+    </div>
+
+</body>
+</html>

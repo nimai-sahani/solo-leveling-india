@@ -1,0 +1,111 @@
+{
+  "player": {
+    "name": "Nimai",
+    "created": "2025-10-08T12:42:15.812098"
+  },
+  "cats": {
+    "Discipline": {
+      "xp": 0,
+      "level": 1
+    },
+    "Body": {
+      "xp": 0,
+      "level": 1
+    },
+    "Mind": {
+      "xp": 0,
+      "level": 1
+    },
+    "Knowledge": {
+      "xp": 0,
+      "level": 1
+    },
+    "Spiritual Power": {
+      "xp": 0,
+      "level": 1
+    },
+    "Wealth": {
+      "xp": 0,
+      "level": 1
+    },
+    "Influence": {
+      "xp": 0,
+      "level": 1
+    }
+  },
+  "missions": {
+    "m1": {
+      "id": "m1",
+      "title": "Wake up at 5:00 AM",
+      "cat": "Discipline",
+      "xp": 10,
+      "freq": "daily"
+    },
+    "m2": {
+      "id": "m2",
+      "title": "Meditate 10 minutes",
+      "cat": "Spiritual Power",
+      "xp": 10,
+      "freq": "daily"
+    },
+    "m3": {
+      "id": "m3",
+      "title": "Workout / Gym 45-60 min",
+      "cat": "Body",
+      "xp": 15,
+      "freq": "daily"
+    },
+    "m4": {
+      "id": "m4",
+      "title": "Clean diet (no junk) for the day",
+      "cat": "Body",
+      "xp": 12,
+      "freq": "daily"
+    },
+    "m5": {
+      "id": "m5",
+      "title": "Deep learning: 2+ hours focused study",
+      "cat": "Knowledge",
+      "xp": 25,
+      "freq": "daily"
+    },
+    "m6": {
+      "id": "m6",
+      "title": "Create content (voiceover/short script)",
+      "cat": "Influence",
+      "xp": 18,
+      "freq": "daily"
+    },
+    "m7": {
+      "id": "m7",
+      "title": "Journaling / Reflection (write 3 things)",
+      "cat": "Mind",
+      "xp": 8,
+      "freq": "daily"
+    },
+    "m8": {
+      "id": "m8",
+      "title": "7+ hours quality sleep",
+      "cat": "Discipline",
+      "xp": 12,
+      "freq": "daily"
+    },
+    "m9": {
+      "id": "m9",
+      "title": "Cold shower or contrast bath",
+      "cat": "Spiritual Power",
+      "xp": 6,
+      "freq": "daily"
+    }
+  },
+  "custom_missions": {},
+  "daily_logs": {},
+  "streak": 0,
+  "last_active": "2025-10-08T12:42:15.812151",
+  "modes": {
+    "monk_mode": false,
+    "focus_mode": false,
+    "reward_mode": false
+  },
+  "total_xp": 0
+}
